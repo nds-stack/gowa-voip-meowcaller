@@ -15,10 +15,17 @@ func audioPart(rate string) wire.Part {
 	}
 }
 
-func netPart() wire.Part {
+func netPart(medium string) wire.Part {
 	return wire.Part{
 		Tag:   "net",
-		Attrs: map[string]string{"medium": "3"},
+		Attrs: map[string]string{"medium": medium},
+	}
+}
+
+func encoptPart() wire.Part {
+	return wire.Part{
+		Tag:   "encopt",
+		Attrs: map[string]string{"keygen": "2"},
 	}
 }
 
@@ -39,41 +46,55 @@ func buildOfferPart() *wire.Part {
 		Children: []wire.Part{
 			audioPart("8000"),
 			audioPart("16000"),
-			netPart(),
+			netPart("3"),
 			capabilityPart(signaling.CapabilityOffer),
-			{Tag: "encopt", Attrs: map[string]string{"keygen": "2"}},
+			encoptPart(),
 		},
 	}
 }
 
+// buildPreacceptPart matches meowcaller signaling.BuildPreaccept:
+// audio(8000) -> audio(16000) -> encopt(keygen=2) -> capability(ver=1, CapabilityPreaccept).
 func buildPreacceptPart() *wire.Part {
 	return &wire.Part{
 		Tag: "preaccept",
 		Children: []wire.Part{
 			audioPart("8000"),
 			audioPart("16000"),
+			encoptPart(),
 			capabilityPart(signaling.CapabilityPreaccept),
 		},
 	}
 }
 
+// buildAcceptPart matches meowcaller signaling.BuildAccept:
+// audio(8000) -> audio(16000) -> net(medium=2) -> encopt(keygen=2) -> capability(ver=1, CapabilityOffer).
 func buildAcceptPart() *wire.Part {
 	return &wire.Part{
 		Tag: "accept",
 		Children: []wire.Part{
 			audioPart("8000"),
 			audioPart("16000"),
-			netPart(),
+			netPart("2"),
+			encoptPart(),
 			capabilityPart(signaling.CapabilityOffer),
 		},
 	}
 }
 
+// buildTransportPart matches meowcaller signaling.BuildTransport:
+// net(medium=2, protocol=0).
 func buildTransportPart() *wire.Part {
 	return &wire.Part{
-		Tag:      "transport",
-		Attrs:    map[string]string{"p2p-cand-round": "1"},
-		Children: []wire.Part{netPart()},
+		Tag:   "transport",
+		Attrs: map[string]string{"p2p-cand-round": "1"},
+		Children: []wire.Part{{
+			Tag: "net",
+			Attrs: map[string]string{
+				"medium":   "2",
+				"protocol": "0",
+			},
+		}},
 	}
 }
 
