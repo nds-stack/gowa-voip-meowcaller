@@ -8,7 +8,7 @@ The Step 3 local loopback benchmark (`3.90 ms/frame`, `1.67 MB / 3,786 allocs/op
 - `perf/mlow-fft` (`a74e639`, PR #80 — cache FFT plans and eliminate per-node allocations)
 - `perf/mlow-celp-alloc` (`339d318`, PR #81 — remove per-subframe FCB search allocations)
 
-Both are already combined in branch **`perf/mlow-integrated`** (`14fd156`, which also includes `cdfWindow` stack scratch) in `nds-stack/meowcaller`. For the fairest CPU/alloc comparison against `gowa-voip v0.2.1`, rebuild the worker against `perf/mlow-integrated` (`14fd156`) — e.g. via a separate `git worktree` or pinning `14fd156` in `go.mod` on Linux/CI, without mutating `D:\project\meowcaller`.
+Both are already combined in branch **`dev/integration`** (`14fd156`, which also includes `cdfWindow` stack scratch) in `nds-stack/meowcaller`. For the fairest CPU/alloc comparison against `gowa-voip v0.2.1`, rebuild the worker against `dev/integration` (`14fd156`) — e.g. via a separate `git worktree` or pinning `14fd156` in `go.mod` on Linux/CI, without mutating `D:\project\meowcaller`.
 
 ## Safe separate staging on VPS (never overwrite `/opt/gowa/`)
 
