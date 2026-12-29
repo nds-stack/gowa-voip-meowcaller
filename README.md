@@ -1,29 +1,31 @@
 # gowa-voip-meowcaller
 
-Open-source `protocol: 1` voice worker for GOWA (`go-whatsapp-web-multidevice`), backed by `github.com/purpshell/meowcaller`.
+Open-source `protocol: 1` 1:1 audio voice worker for GOWA (`go-whatsapp-web-multidevice`), backed by `github.com/nds-stack/meowcaller`.
 
-- **Stdout discipline:** stdout carries only length-prefixed JSON `wire.Message` frames. Logging uses `zerolog.Nop()`.
-- **Local development:** uses a gitignored `go.work` pointing to `D:\project\meowcaller`. Do **not** hardcode local `replace` paths in `go.mod`. For Linux/CI/VPS builds, point `go.mod` to the target commit of `github.com/nds-stack/meowcaller`.
-- **Relay transport note:** verified in `meowcaller/relay/relay.go` (`ConnectRelayMedia`) that WhatsApp relay media runs **UDP → DTLS (`pion/dtls/v3`, self-signed, `InsecureSkipVerify`) → SCTP (`pion/sctp`, unordered, `maxRetransmits: 0`) → pre-negotiated DataChannel (`id=0`)**, carrying STUN/SRTP/RTCP binary packets inside the DataChannel.
-- **VPS baseline to beat (`gowa-voip v0.2.1`):** 12.4% avg CPU (p95 17%), 30 MB RSS per active `mlow` call (`relay_port: 3480`).
+- **Stdout discipline:** stdout carries only length-prefixed JSON `wire.Message` frames. Logging uses `zerolog.Nop()`; optional sanitized debug logs go to `/tmp/voip-debug.log` only when that file already exists.
+- **Pinned dependency:** `go.mod` pins `github.com/purpshell/meowcaller` via `replace` to `github.com/nds-stack/meowcaller` at `perf/mlow-integrated` (`14fd156`, including PR #80 FFT cache & PR #81 CELP alloc fixes). For local development against a checkout, use a gitignored `go.work`.
+- **Relay transport:** WhatsApp relay media runs **UDP → DTLS (`pion/dtls/v3`) → SCTP (`pion/sctp`, unordered, `maxRetransmits: 0`) → pre-negotiated DataChannel (`id=0`)**, dialing ports `3478` and `3480` in parallel and reporting the winning port in `wire.Stats.RelayPort`.
+- **Media path:** 1:1 E2E-SRTP/RTP + MLow (16 kHz / 60 ms), max 1 `pull` in flight, `0x10` 1-byte inactive/DTX frame on silence, and safe handling of non-voice/DTX/empty packets.
 
-## Step 1 Status
+## Automated GitHub Releases
 
-Implemented:
-- Standalone module + local `go.work`
-- `wire/` mirroring GOWA `protocol: 1`
-- `internal/worker/` IPC loop (`hello`, `ping`/`pong` + `Stats`, `incoming`/`outgoing`, `event`, `answer`/`reject`/`hangup`, `signal`, `ok`, `accepted`, `ended`, EOF cleanup, strict call ID validation)
-- `cmd/gowa-voip/` entrypoint (`-ldflags "-X main.version=0.3.0"`)
-- Pipe unit tests
+Push a `vX.Y.Z` tag (e.g. `v0.3.0`) to build, test (`-race`), sign, and publish:
+- `gowa-voip-linux-amd64` (+ `.json`, `.sig`)
+- `gowa-voip-linux-arm64` (+ `.json`, `.sig`)
+- `gowa-voip-windows-amd64.exe` (+ `.json`, `.sig`)
+- `checksums.txt`
 
-Not yet wired: live relay connection, STUN allocate, SRTP/RTP, and MLow/Opus media loop.
+Required GitHub Secret:
+- **`VOIP_SIGNING_KEY`** — base64 Ed25519 32-byte seed matching the `VOIP_PUBLIC_KEY` embedded in your custom GOWA build (never commit `worker.key`).
 
-## Local Build, Sign, and Test
+## Local Development
 
 ```powershell
-# Run pipe unit tests
-go test -race -count=1 ./...
+# Tests (standalone, matches CI)
+$env:GOWORK = "off"; go test -race -count=1 ./...
 
-# Build worker binary
-go build -o dist/gowa-voip-windows-amd64.exe ./cmd/gowa-voip
+# Sign a binary locally
+go run ./cmd/sign -key dist\vps-staging\worker.key -bin dist\gowa-voip-linux-amd64 -version 0.3.0 -os linux -arch amd64
 ```
+
+See [docs/vps-benchmark.md](docs/vps-benchmark.md) for safe staging and VPS benchmark commands against `gowa-voip v0.2.1` (12.4% avg CPU, p95 17%, RSS 30 MB).

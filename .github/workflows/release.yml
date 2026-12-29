@@ -1,0 +1,120 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Optional existing tag (vX.Y.Z) to publish/update a GitHub Release for
+        required: false
+        type: string
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+
+  build-and-release:
+    needs: test
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VOIP_SIGNING_KEY: ${{ secrets.VOIP_SIGNING_KEY }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+      SHOULD_PUBLISH: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || inputs.release_tag != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Build, sign, and checksum protocol 1 workers
+        run: |
+          set -euo pipefail
+          if [ -z "$VOIP_SIGNING_KEY" ]; then
+            echo "::error::Repository secret VOIP_SIGNING_KEY (base64 Ed25519 seed) is required." >&2
+            exit 1
+          fi
+
+          version="${RELEASE_TAG#v}"
+          if ! echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            if [ "$SHOULD_PUBLISH" = "true" ]; then
+              echo "::error::Release tag must match vX.Y.Z, got '$RELEASE_TAG'." >&2
+              exit 1
+            fi
+            version="0.0.0"
+          fi
+
+          key_file="$(mktemp "$RUNNER_TEMP/voip-signing.XXXXXX")"
+          trap 'rm -f "$key_file"' EXIT
+          chmod 600 "$key_file"
+          printf '%s\n' "$VOIP_SIGNING_KEY" > "$key_file"
+
+          out_dir="$RUNNER_TEMP/release-assets"
+          rm -rf "$out_dir"
+          mkdir -p "$out_dir"
+
+          build_and_sign() {
+            local os="$1" arch="$2" ext="$3"
+            local bin="gowa-voip-${os}-${arch}${ext}"
+            echo "==> Building ${bin} (v${version}, CGO_ENABLED=0)"
+            GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 \
+              go build -trimpath -ldflags "-s -w -X main.version=${version}" -o "$out_dir/$bin" ./cmd/gowa-voip
+
+            size=$(stat -c%s "$out_dir/$bin")
+            if [ "$size" -gt $((32 * 1024 * 1024)) ]; then
+              echo "::error::${bin} exceeds 32 MiB GOWA limit (${size} bytes)." >&2
+              exit 1
+            fi
+
+            go run ./cmd/sign -key "$key_file" -bin "$out_dir/$bin" -version "$version" -os "$os" -arch "$arch"
+          }
+
+          build_and_sign linux amd64 ""
+          build_and_sign linux arm64 ""
+          build_and_sign windows amd64 ".exe"
+
+          (cd "$out_dir" && sha256sum gowa-voip-* > checksums.txt)
+          ls -lh "$out_dir"
+          cat "$out_dir/checksums.txt"
+
+      - name: Publish GitHub Release
+        if: env.SHOULD_PUBLISH == 'true'
+        run: |
+          set -euo pipefail
+          out_dir="$RUNNER_TEMP/release-assets"
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$out_dir"/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$RELEASE_TAG" "$out_dir"/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$RELEASE_TAG" \
+              --generate-notes
+          fi
