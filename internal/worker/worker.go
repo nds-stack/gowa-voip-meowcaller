@@ -26,6 +26,7 @@ type Worker struct {
 	in      io.Reader
 	out     io.Writer
 	log     zerolog.Logger
+	dbg     *debugLogger
 	dialFn  dialRelayFunc
 
 	ctx    context.Context
@@ -62,6 +63,7 @@ func New(version string, in io.Reader, out io.Writer) *Worker {
 		in:      in,
 		out:     out,
 		log:     zerolog.Nop(),
+		dbg:     openDebugLogger(),
 		dialFn:  defaultDialRelay,
 		codec:   "mlow",
 		ctx:     ctx,
@@ -97,6 +99,7 @@ func (w *Worker) signal(part *wire.Part) error {
 	w.stateMu.Lock()
 	id, to := w.callID, w.from
 	w.stateMu.Unlock()
+	w.dbg.Logf("signal tag=%s children=%v attrs=%v", part.Tag, partTags(part), partAttrKeys(part))
 	return w.write(wire.Message{
 		Op:   "signal",
 		ID:   id,
@@ -155,6 +158,8 @@ func (w *Worker) finish(reason, code string, sendTerminate bool) error {
 	if sendTerminate {
 		_ = w.write(wire.Message{Op: "signal", ID: id, To: to, Part: buildTerminatePart()})
 	}
+	w.dbg.Logf("ended reason=%s code=%s relay_port=%d sent=%d recv=%d",
+		reason, code, w.relayPort.Load(), w.counters.packetsSent.Load(), w.counters.packetsReceived.Load())
 	return w.write(wire.Message{
 		Op:     "ended",
 		ID:     id,
@@ -180,6 +185,7 @@ func (w *Worker) shutdown() {
 	if sess != nil {
 		sess.Close()
 	}
+	w.dbg.Close()
 }
 
 // Run sends the protocol 1 hello frame and processes incoming messages until EOF,
@@ -341,7 +347,15 @@ func (w *Worker) handleStart(m wire.Message) error {
 		w.relayData = parseRelayData(r)
 	}
 	incoming := w.incoming
+	hasRelay := w.relayData != nil
+	epCount := 0
+	if w.relayData != nil {
+		epCount = len(w.relayData.endpoints)
+	}
 	w.stateMu.Unlock()
+
+	w.dbg.Logf("start op=%s from_eq_peer=%v devices=%d part_tag=%s children=%v has_relay=%v endpoints=%d",
+		m.Op, m.From == m.Peer, len(m.Devices), partTag(m.Part), partTags(m.Part), hasRelay, epCount)
 
 	if m.Part != nil {
 		w.updateCodecFromPart(m.Part)
@@ -376,6 +390,10 @@ func (w *Worker) handleEvent(m wire.Message) error {
 	w.stateMu.Lock()
 	incoming, accepted := w.incoming, w.accepted
 	w.stateMu.Unlock()
+
+	w.dbg.Logf("event tag=%s incoming=%v accepted=%v children=%v attrs=%v reason=%s term_reason=%s err=%s",
+		p.Tag, incoming, accepted, partTags(p), partAttrKeys(p),
+		p.Attrs["reason"], p.Attrs["terminate_reason"], p.Attrs["error"])
 
 	switch p.Tag {
 	case "ack":
@@ -472,6 +490,9 @@ func (w *Worker) maybeStartRelay() {
 	ctx := w.ctx
 	w.stateMu.Unlock()
 
+	w.dbg.Logf("relay start codec=%s relay_name=%s fna=%v adv_port=%d",
+		codec, ep.relayName, ep.isFNA, ep.addresses[0].port)
+
 	go func() {
 		defer clear(callKey)
 
@@ -484,6 +505,7 @@ func (w *Worker) maybeStartRelay() {
 			},
 		})
 		if err != nil {
+			w.dbg.Logf("media init err=%v", err)
 			w.stateMu.Lock()
 			w.relayStarting = false
 			ended := w.ended
@@ -504,6 +526,7 @@ func (w *Worker) maybeStartRelay() {
 			},
 		})
 		if err != nil {
+			w.dbg.Logf("relay dial err=%v", err)
 			w.stateMu.Lock()
 			w.relayStarting = false
 			ended := w.ended
@@ -518,6 +541,8 @@ func (w *Worker) maybeStartRelay() {
 			_ = w.endWithTerminate(reason, "")
 			return
 		}
+
+		w.dbg.Logf("relay connected port=%d", sess.port)
 
 		w.stateMu.Lock()
 		if w.ended || ctx.Err() != nil {

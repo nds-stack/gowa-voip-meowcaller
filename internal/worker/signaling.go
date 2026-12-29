@@ -53,13 +53,12 @@ func buildOfferPart() *wire.Part {
 	}
 }
 
-// buildPreacceptPart matches meowcaller signaling.BuildPreaccept:
-// audio(8000) -> audio(16000) -> encopt(keygen=2) -> capability(ver=1, CapabilityPreaccept).
+// buildPreacceptPart matches meowcaller engine.go sendPreaccept + signaling.BuildPreaccept:
+// audio(16000) -> encopt(keygen=2) -> capability(ver=1, CapabilityPreaccept).
 func buildPreacceptPart() *wire.Part {
 	return &wire.Part{
 		Tag: "preaccept",
 		Children: []wire.Part{
-			audioPart("8000"),
 			audioPart("16000"),
 			encoptPart(),
 			capabilityPart(signaling.CapabilityPreaccept),
@@ -67,17 +66,22 @@ func buildPreacceptPart() *wire.Part {
 	}
 }
 
-// buildAcceptPart matches meowcaller signaling.BuildAccept:
-// audio(8000) -> audio(16000) -> net(medium=2) -> encopt(keygen=2) -> capability(ver=1, CapabilityOffer).
+// buildAcceptPart matches meowcaller engine.go sendAccept + signaling.BuildAccept:
+// audio(16000) -> net(medium=2) -> encopt(keygen=2) -> metadata(peer_abtest_bucket_id_list=125208,94276).
+// Single rate + metadata is required; capability + both rates fails on WhatsApp peers.
 func buildAcceptPart() *wire.Part {
 	return &wire.Part{
 		Tag: "accept",
 		Children: []wire.Part{
-			audioPart("8000"),
 			audioPart("16000"),
 			netPart("2"),
 			encoptPart(),
-			capabilityPart(signaling.CapabilityOffer),
+			{
+				Tag: "metadata",
+				Attrs: map[string]string{
+					"peer_abtest_bucket_id_list": "125208,94276",
+				},
+			},
 		},
 	}
 }

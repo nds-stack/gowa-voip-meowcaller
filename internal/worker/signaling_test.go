@@ -45,32 +45,35 @@ func TestSignalingStanzaOrderAndAttrs(t *testing.T) {
 
 	t.Run("preaccept", func(t *testing.T) {
 		p := buildPreacceptPart()
-		assertTags(t, "preaccept", childTags(p), []string{"audio", "audio", "encopt", "capability"})
-		if got := p.Children[2].Attrs["keygen"]; got != "2" {
+		assertTags(t, "preaccept", childTags(p), []string{"audio", "encopt", "capability"})
+		if got := p.Children[0].Attrs["rate"]; got != "16000" {
+			t.Fatalf("preaccept audio rate = %q, want 16000", got)
+		}
+		if got := p.Children[1].Attrs["keygen"]; got != "2" {
 			t.Fatalf("preaccept encopt keygen = %q, want 2", got)
 		}
-		if got := p.Children[3].Attrs["ver"]; got != "1" {
+		if got := p.Children[2].Attrs["ver"]; got != "1" {
 			t.Fatalf("preaccept capability ver = %q, want 1", got)
 		}
-		if !bytes.Equal(p.Children[3].Data, signaling.CapabilityPreaccept) {
+		if !bytes.Equal(p.Children[2].Data, signaling.CapabilityPreaccept) {
 			t.Fatalf("preaccept capability mismatch")
 		}
 	})
 
 	t.Run("accept", func(t *testing.T) {
 		p := buildAcceptPart()
-		assertTags(t, "accept", childTags(p), []string{"audio", "audio", "net", "encopt", "capability"})
-		if got := p.Children[2].Attrs["medium"]; got != "2" {
+		assertTags(t, "accept", childTags(p), []string{"audio", "net", "encopt", "metadata"})
+		if got := p.Children[0].Attrs["rate"]; got != "16000" {
+			t.Fatalf("accept audio rate = %q, want 16000", got)
+		}
+		if got := p.Children[1].Attrs["medium"]; got != "2" {
 			t.Fatalf("accept net medium = %q, want 2", got)
 		}
-		if got := p.Children[3].Attrs["keygen"]; got != "2" {
+		if got := p.Children[2].Attrs["keygen"]; got != "2" {
 			t.Fatalf("accept encopt keygen = %q, want 2", got)
 		}
-		if got := p.Children[4].Attrs["ver"]; got != "1" {
-			t.Fatalf("accept capability ver = %q, want 1", got)
-		}
-		if !bytes.Equal(p.Children[4].Data, signaling.CapabilityOffer) {
-			t.Fatalf("accept capability mismatch")
+		if got := p.Children[3].Attrs["peer_abtest_bucket_id_list"]; got != "125208,94276" {
+			t.Fatalf("accept metadata peer_abtest_bucket_id_list = %q, want 125208,94276", got)
 		}
 	})
 
