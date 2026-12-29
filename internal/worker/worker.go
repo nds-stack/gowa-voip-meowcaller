@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 
 	"github.com/nds-stack/gowa-voip-meowcaller/wire"
+	"github.com/purpshell/meowcaller/relay"
+	"github.com/purpshell/meowcaller/signaling"
 	"github.com/rs/zerolog"
 )
 
@@ -36,6 +38,8 @@ type Worker struct {
 	self                string
 	peer                string
 	from                string
+	callKey             []byte
+	codec               string
 	incoming            bool
 	started             bool
 	accepted            bool
@@ -44,32 +48,29 @@ type Worker struct {
 	relayData           *relayData
 	relayStarting       bool
 	relaySess           *relaySession
+	mediaSess           *mediaSession
 
-	relayPort       atomic.Int32
-	packetsSent     atomic.Uint64
-	packetsReceived atomic.Uint64
-	authFailures    atomic.Uint64
-	unknownPayloads atomic.Uint64
-	lateAudio       atomic.Uint64
-	decodeFailures  atomic.Uint64
+	relayPort atomic.Int32
+	counters  mediaCounters
 }
 
 // New constructs a Worker with zerolog disabled so diagnostic output never touches stdout.
 func New(version string, in io.Reader, out io.Writer) *Worker {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Worker{
-		version:   version,
-		in:        in,
-		out:       out,
-		log:       zerolog.Nop(),
-		dialFn:    defaultDialRelay,
+		version: version,
+		in:      in,
+		out:     out,
+		log:     zerolog.Nop(),
+		dialFn:  defaultDialRelay,
+		codec:   "mlow",
 		ctx:     ctx,
 		cancel:  cancel,
 	}
 }
 
 // write serializes every outgoing frame onto stdout so concurrent goroutines
-// (IPC responses, keepalive/relay events, future audio pull/speaker frames) never interleave.
+// (IPC responses, keepalive/relay events, pull/speaker frames) never interleave.
 func (w *Worker) write(m wire.Message) error {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
@@ -77,15 +78,18 @@ func (w *Worker) write(m wire.Message) error {
 }
 
 func (w *Worker) stats() *wire.Stats {
+	w.stateMu.Lock()
+	codec := w.codec
+	w.stateMu.Unlock()
 	return &wire.Stats{
 		RelayPort:       int(w.relayPort.Load()),
-		Codec:           "mlow",
-		PacketsSent:     w.packetsSent.Load(),
-		PacketsReceived: w.packetsReceived.Load(),
-		AuthFailures:    w.authFailures.Load(),
-		UnknownPayloads: w.unknownPayloads.Load(),
-		LateAudio:       w.lateAudio.Load(),
-		DecodeFailures:  w.decodeFailures.Load(),
+		Codec:           codec,
+		PacketsSent:     w.counters.packetsSent.Load(),
+		PacketsReceived: w.counters.packetsReceived.Load(),
+		AuthFailures:    w.counters.authFailures.Load(),
+		UnknownPayloads: w.counters.unknownPayloads.Load(),
+		LateAudio:       w.counters.lateAudio.Load(),
+		DecodeFailures:  w.counters.decodeFailures.Load(),
 	}
 }
 
@@ -133,11 +137,18 @@ func (w *Worker) finish(reason, code string, sendTerminate bool) error {
 	}
 	w.ended = true
 	id, to := w.callID, w.from
+	ms := w.mediaSess
+	w.mediaSess = nil
 	sess := w.relaySess
 	w.relaySess = nil
+	clear(w.callKey)
+	w.callKey = nil
 	w.stateMu.Unlock()
 
 	w.cancel()
+	if ms != nil {
+		ms.Close()
+	}
 	if sess != nil {
 		sess.Close()
 	}
@@ -156,9 +167,16 @@ func (w *Worker) finish(reason, code string, sendTerminate bool) error {
 func (w *Worker) shutdown() {
 	w.cancel()
 	w.stateMu.Lock()
+	ms := w.mediaSess
+	w.mediaSess = nil
 	sess := w.relaySess
 	w.relaySess = nil
+	clear(w.callKey)
+	w.callKey = nil
 	w.stateMu.Unlock()
+	if ms != nil {
+		ms.Close()
+	}
 	if sess != nil {
 		sess.Close()
 	}
@@ -268,10 +286,34 @@ func (w *Worker) handle(m wire.Message) error {
 		if len(m.PCM) != wire.FrameBytes {
 			return fmt.Errorf("%w: invalid pcm length %d", errProtocol, len(m.PCM))
 		}
+		w.stateMu.Lock()
+		ms := w.mediaSess
+		w.stateMu.Unlock()
+		if ms != nil {
+			ms.DeliverPCM(m.PCM)
+		}
 		return nil
 	}
 
 	return nil
+}
+
+func (w *Worker) updateCodecFromPart(p *wire.Part) {
+	vsPart := findChildPart(p, "voip_settings")
+	if vsPart == nil || len(vsPart.Data) == 0 {
+		return
+	}
+	vs, err := signaling.ParseVoipSettings(vsPart.Data, w.log)
+	if err != nil || !vs.Present {
+		return
+	}
+	codec := "mlow"
+	if !vs.UseMlowCodecV1 {
+		codec = "opus"
+	}
+	w.stateMu.Lock()
+	w.codec = codec
+	w.stateMu.Unlock()
 }
 
 func (w *Worker) handleStart(m wire.Message) error {
@@ -293,12 +335,17 @@ func (w *Worker) handleStart(m wire.Message) error {
 	w.self = m.Self
 	w.peer = m.Peer
 	w.from = m.From
+	w.callKey = append([]byte(nil), m.Key...)
 	w.incoming = m.Op == "incoming"
 	if r := findRelayPart(m.Part); r != nil {
 		w.relayData = parseRelayData(r)
 	}
 	incoming := w.incoming
 	w.stateMu.Unlock()
+
+	if m.Part != nil {
+		w.updateCodecFromPart(m.Part)
+	}
 
 	var part *wire.Part
 	if incoming {
@@ -324,6 +371,7 @@ func (w *Worker) handleEvent(m wire.Message) error {
 		w.relayData = parsed
 		w.stateMu.Unlock()
 	}
+	w.updateCodecFromPart(p)
 
 	w.stateMu.Lock()
 	incoming, accepted := w.incoming, w.accepted
@@ -417,13 +465,39 @@ func (w *Worker) maybeStartRelay() {
 	}
 	w.relayStarting = true
 	rd := w.relayData
-	callID, selfLID := w.callID, w.self
+	callID, selfLID, peerLID := w.callID, w.self, w.peer
+	callKey := append([]byte(nil), w.callKey...)
+	codec := w.codec
 	dialFn := w.dialFn
 	ctx := w.ctx
 	w.stateMu.Unlock()
 
 	go func() {
+		defer clear(callKey)
+
+		ms, err := newMediaSession(callID, callKey, selfLID, peerLID, codec, w.log, &w.counters, mediaCallbacks{
+			emitPull: func() error {
+				return w.write(wire.Message{Op: "pull", ID: callID})
+			},
+			emitSpeaker: func(pcm []byte) error {
+				return w.write(wire.Message{Op: "speaker", ID: callID, PCM: pcm})
+			},
+		})
+		if err != nil {
+			w.stateMu.Lock()
+			w.relayStarting = false
+			ended := w.ended
+			w.stateMu.Unlock()
+			if !ended && ctx.Err() == nil {
+				_ = w.endWithTerminate(wire.ReasonMediaLost, "")
+			}
+			return
+		}
+
 		sess, err := startRelaySession(ctx, rd, ep, callID, selfLID, w.log, dialFn, relayCallbacks{
+			onPacket: func(kind relay.RelayPacketKind, pkt []byte) {
+				ms.HandlePacket(kind, pkt)
+			},
 			onLost: func(reason, code string) {
 				// Run outside the relay receive goroutine so finish() can call sess.Close() without waiting on itself.
 				go func() { _ = w.endWithTerminate(reason, code) }()
@@ -449,12 +523,16 @@ func (w *Worker) maybeStartRelay() {
 		if w.ended || ctx.Err() != nil {
 			w.relayStarting = false
 			w.stateMu.Unlock()
+			ms.Close()
 			sess.Close()
 			return
 		}
+		w.mediaSess = ms
 		w.relaySess = sess
 		w.relayStarting = false
 		w.relayPort.Store(int32(sess.port))
 		w.stateMu.Unlock()
+
+		ms.Start(ctx, sess.ch.Send)
 	}()
 }
