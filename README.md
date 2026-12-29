@@ -28,4 +28,17 @@ $env:GOWORK = "off"; go test -race -count=1 ./...
 go run ./cmd/sign -key dist\vps-staging\worker.key -bin dist\gowa-voip-linux-amd64 -version 0.3.0 -os linux -arch amd64
 ```
 
-See [docs/vps-benchmark.md](docs/vps-benchmark.md) for safe staging and VPS benchmark commands against `gowa-voip v0.2.1` (12.4% avg CPU, p95 17%, RSS 30 MB).
+## Live VPS Benchmark (`gowa-v10.11.1-bg.2` + `v0.3.0`)
+
+161s live call (`152` `pidstat` samples + `25s` `perf`), `relay_port: 3480`, `codec: mlow`:
+
+| Metric | `gowa-voip v0.2.1` | `gowa-voip-meowcaller v0.3.0` |
+| --- | ---: | ---: |
+| CPU avg | 12.4% | **7.74%** (`5.32% usr + 2.42% sys`) |
+| CPU p95 | 17% | **15%** (`2% / 6% / 15% / 40%` min/p50/p95/max) |
+| CPU idle (`DTX 0x10`) | — | **2–5%** (returns to 9–11% on speech) |
+| RAM RSS | 30.6 MB | **17.1–17.6 MB** |
+| Packets / frames | — | `2544 sent / 775 recv / 775 frames` |
+| Errors (`auth/unknown/late/decode`) | — | **`0 / 0 / 0 / 0`** |
+
+See [AGENTS.md](AGENTS.md) for the 3-repo workflow and remaining `perf` hotspots (`scanobject 1.88%`, `spanSet.pop 1.60%`, `celpFiltMa 1.34%`, `celpMultSymtoepl2 1.13%`), and [docs/vps-benchmark.md](docs/vps-benchmark.md) for staging/profiling commands.
