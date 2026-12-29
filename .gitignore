@@ -1,0 +1,7 @@
+go.work
+go.work.sum
+dist/
+*.key
+*.sig
+*.exe
+gowa-voip-*
