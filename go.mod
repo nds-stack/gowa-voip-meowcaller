@@ -7,7 +7,7 @@ require (
 	github.com/pion/dtls/v3 v3.1.2
 	github.com/pion/logging v0.2.4
 	github.com/pion/sctp v1.9.4
-	github.com/purpshell/meowcaller v0.0.0-20261230043511-9477a11ae09c
+	github.com/purpshell/meowcaller v0.0.0-20261230075213-625cbe5d9556
 	github.com/rs/zerolog v1.35.1
 )
 
@@ -25,4 +25,4 @@ require (
 	google.golang.org/protobuf v1.36.11 // indirect
 )
 
-replace github.com/purpshell/meowcaller => github.com/nds-stack/meowcaller v0.0.0-20261230043511-9477a11ae09c
+replace github.com/purpshell/meowcaller => github.com/nds-stack/meowcaller v0.0.0-20261230075213-625cbe5d9556
