@@ -3,7 +3,7 @@
 Open-source `protocol: 1` 1:1 audio voice worker for GOWA (`go-whatsapp-web-multidevice`), backed by `github.com/nds-stack/meowcaller`.
 
 - **Stdout discipline:** stdout carries only length-prefixed JSON `wire.Message` frames. Logging uses `zerolog.Nop()`; optional sanitized debug logs go to `/tmp/voip-debug.log` only when that file already exists.
-- **Pinned dependency:** `go.mod` pins `github.com/purpshell/meowcaller` via `replace` to `github.com/nds-stack/meowcaller` at `dev/integration` (`9477a11`, including PR #80 FFT cache, PR #81 CELP alloc fixes, `cdfWindow`, and `SmplPitch`/`perc`/`lsf`/`celp` scratch buffers). For local development against a checkout, use a gitignored `go.work`.
+- **Pinned dependency:** `go.mod` pins `github.com/purpshell/meowcaller` via `replace` to `github.com/nds-stack/meowcaller` at `dev/integration` (`625cbe5`, including PR #80 FFT cache, PR #81 CELP alloc fixes, `cdfWindow`, `SmplPitch`/`perc`/`lsf`/`celp` scratch buffers, and 8 CELP/pitch/FFT CPU optimizations). For local development against a checkout, use a gitignored `go.work`.
 - **Relay transport:** WhatsApp relay media runs **UDP → DTLS (`pion/dtls/v3`) → SCTP (`pion/sctp`, unordered, `maxRetransmits: 0`) → pre-negotiated DataChannel (`id=0`)**, dialing ports `3478` and `3480` in parallel and reporting the winning port in `wire.Stats.RelayPort`.
 - **Media path:** 1:1 E2E-SRTP/RTP + MLow (16 kHz / 60 ms), max 1 `pull` in flight, `0x10` 1-byte inactive/DTX frame on silence, and safe handling of non-voice/DTX/empty packets.
 
@@ -47,6 +47,6 @@ Measured on `linux/amd64` (`Intel Xeon Platinum 8160 @ 2.10 GHz`, `4 vCPU`, `7.8
 | Errors (`auth/unknown/late/decode`) | — | `0 / 0 / 0 / 135` | `0 / 0 / 0 / 0` | **`0 / 0 / 4 / 0`** |
 | Est. 8 concurrent calls (avg) | ~4.36 vCPU | ~0.99 vCPU | ~0.62 vCPU / ~140 MB | **~0.49 vCPU** / ~141 MB RAM |
 
-> **Note:** `v0.3.1` (`9477a11` — adds `SmplPitch`, `perc`, `lsf`, and `celp` scratch buffers) cut loopback active MLow allocations by **−75.1% B/op** and **−65.7% allocs/op** vs `v0.3.0`, eliminating all GC overhead from Top-1% `perf` in production (**~8.9× lower CPU** than `v0.2.0` and **−50.4%** vs `v0.2.1`). All 4 `late_audio` packets match `1184 − 1180 = 4` with `decode_failures: 0`.
+> **Note:** `v0.3.1` (`9477a11` — adds `SmplPitch`, `perc`, `lsf`, and `celp` scratch buffers) cut loopback active MLow allocations by **−75.1% B/op** and **−65.7% allocs/op** vs `v0.3.0`, eliminating all GC overhead from Top-1% `perf` in production (**~8.9× lower CPU** than `v0.2.0` and **−50.4%** vs `v0.2.1`). All 4 `late_audio` packets match `1184 − 1180 = 4` with `decode_failures: 0`. `v0.3.2` (`625cbe5` — adds 8 CELP/pitch/FFT CPU optimizations; loopback active MLow median dropped **1.12 ms → 0.90 ms, −19.1%** vs `v0.3.1`) has been released; live VPS benchmark for `v0.3.2` is pending.
 
 See [AGENTS.md](AGENTS.md) for the 3-repo workflow and [docs/vps-benchmark.md](docs/vps-benchmark.md) for staging/profiling commands.

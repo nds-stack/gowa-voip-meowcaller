@@ -3,9 +3,9 @@
 Standalone open-source GOWA `protocol: 1` 1:1 audio voice worker backed by `github.com/nds-stack/meowcaller`.
 
 ## 3-Repo Architecture
-1. **`nds-stack/meowcaller`** (`D:\project\meowcaller`): core codec & protocol (`mlow`, `relay`, `srtp`, `rtp`, `stun`, `signaling`). Keep `main` mirroring upstream; pinned in this repo's `go.mod` via `replace` to commit `9477a11` (`dev/integration`, pseudo-version `v0.0.0-20261230043511-9477a11ae09c`, includes PR #80 FFT cache, PR #81 CELP alloc fixes, `cdfWindow`, and `SmplPitch`/`perc`/`lsf`/`celp` scratch buffers).
+1. **`nds-stack/meowcaller`** (`D:\project\meowcaller`): core codec & protocol (`mlow`, `relay`, `srtp`, `rtp`, `stun`, `signaling`). Keep `main` mirroring upstream; pinned in this repo's `go.mod` via `replace` to commit `625cbe5` (`dev/integration`, pseudo-version `v0.0.0-20261230075213-625cbe5d9556`, includes PR #80 FFT cache, PR #81 CELP alloc fixes, `cdfWindow`, `SmplPitch`/`perc`/`lsf`/`celp` scratch buffers, and 8 CELP/pitch/FFT CPU optimizations).
 2. **`nds-stack/go-whatsapp-web-multidevice`** (`D:\project\go-whatsapp-web-multidevice`): branch `exp/meowcaller-voip`, release tag **`gowa-v10.11.1-bg.2`** (CGO builds for `linux/amd64`, `linux/arm64`, `windows/amd64`). Only adds `-ldflags` override for `publicKey`/`pinnedVersion` and `voip-sign`. Public key embedded via GitHub Variable `VOIP_PUBLIC_KEY`.
-3. **`nds-stack/gowa-voip-meowcaller`** (this repo): release tag **`v0.3.1`**. GitHub Actions (`.github/workflows/release.yml`) runs `go vet` + `go test -race`, builds static `CGO_ENABLED=0` binaries (`<= 32 MiB`), signs with `cmd/sign` using Secret **`VOIP_SIGNING_KEY`**, and publishes binaries + `.json` + `.sig` + `checksums.txt` to Releases.
+3. **`nds-stack/gowa-voip-meowcaller`** (this repo): release tag **`v0.3.2`**. GitHub Actions (`.github/workflows/release.yml`) runs `go vet` + `go test -race`, builds static `CGO_ENABLED=0` binaries (`<= 32 MiB`), signs with `cmd/sign` using Secret **`VOIP_SIGNING_KEY`**, and publishes binaries + `.json` + `.sig` + `checksums.txt` to Releases.
 
 ## Key Rules
 - **Stdout discipline:** stdout carries strictly length-prefixed JSON `wire.Message` frames (`protocol: 1`). Keep `zerolog.Nop()`. Opt-in sanitized debug logs go to `/tmp/voip-debug.log` only when that file already exists.
