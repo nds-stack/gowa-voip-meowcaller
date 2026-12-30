@@ -17,12 +17,12 @@ Standalone open-source GOWA `protocol: 1` 1:1 audio voice worker backed by `gith
 - **Media & IPC invariants:** max 1 `pull` in flight (`40ms` timeout < `60ms` frame period); 1-byte `0x10` MLow inactive/DTX frame on zero PCM (live-verified); non-voice/DTX/empty packets never increment `DecodeFailures` or stop media; serialize all stdout writes via `writeMu`; fast `< 1s` relay cleanup on stdin EOF.
 - **Relay:** `meowcaller/relay` uses UDP -> DTLS (`pion/dtls/v3`) -> SCTP (`pion/sctp`, unordered, `maxRetransmits: 0`) -> pre-negotiated DataChannel (`id=0`). Ports `3478` and `3480` are dialed in parallel; winning port reported in `Stats.RelayPort`.
 
-## Live VPS Production Baseline (`v0.3.2`, 171s call, `8.15 fr/s`)
-- CPU avg: **6.62%** (`4.24% usr + 2.38% sys`), Min/p50/p95/Max: **3% / 6% / 12% / 14%** (lowest peak, no spikes; +33% denser incoming voice than `v0.3.1` 6.15% at `6.15 fr/s`, vs `v0.3.0` 7.74% / max 40%, `v0.2.1` 12.41% / p95 17%, `v0.2.0` 54.50%).
-- Active speech: **7–11%** CPU (mid-call 8–9%); silence DTX (`0x10`): **2–5%** CPU.
-- RAM RSS: **17.3–17.8 MB** (vs `v0.2.1` 30.0–30.6 MB); est. 8 concurrent calls: **~0.53 vCPU / ~142 MB RAM** at `8.15 fr/s`.
-- `relay_port: 3480`, `codec: mlow`, `2848 sent / 1398 recv / 1393 frames`, **0/0/5/0** (`auth/unknown/late/decode_failures`; 5 late matches `1398 - 1393`).
-- `perf` (25s live capture): **`0.130 B/s`** (**−15%** vs `v0.3.1` `0.153 B/s`, **9.6×** < `v0.2.0`), **`0` `mlow.*` functions > 1%**. Remaining Top-1%: `runtime.newobject 1.89%` + Linux kernel (`sysret 2.48%`, `write_msr 1.61%`, `futex 1.00%`).
+## Live VPS Production Baseline (`v0.3.3`, 221s call, `7.53 fr/s`)
+- CPU steady-state (`t=19..217s`, `n=199`): **5.97%** avg, Min/p50/p95/Max: **3% / 6% / 9% / 14%** (full call avg `7.51%` = `4.92% usr + 2.58% sys` due to 18s startup burst `21–55%`; overall `3/6/14/55%`).
+- Active speech: **6–8%** CPU; silence DTX (`0x10`): **3–5%** CPU.
+- RAM RSS: **17.0–17.6 MB** (vs `v0.2.1` 30.0–30.6 MB); capacity est.: 8 calls **~0.48 vCPU avg / ~0.72 p95 / ~140 MB**, 30 calls **~1.79 vCPU avg / ~2.70 p95 / ~525 MB**.
+- `relay_port: 3478` (parallel 3478/3480 dial verified), `codec: mlow`, `3604 sent / 1666 recv / 1664 frames`, **0/0/2/0** (`auth/unknown/late/decode_failures`; 2 late matches `1666 - 1664`).
+- `perf` (25s live capture): **`0.110 B/s`** (**11.4×** < `v0.2.0` `1.25 B/s`), **`0` `runtime.*` symbols > 1%**. Remaining `mlow.*` > 1%: `SmplPitch 2.51%`, `fftExec 1.25%`, `smplPulseScratch.build 1.10%`, `peUpsampCCore 1.00%`.
 
 ## Where to Edit
 - **Codec/CPU/protocol tweaks** (`mlow`, `relay`, `srtp`, `rtp`, `stun`): edit `D:\project\meowcaller`, push commit, bump `go.mod` in this repo, push a new `vX.Y.Z` tag.
