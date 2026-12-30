@@ -17,15 +17,15 @@ Standalone open-source GOWA `protocol: 1` 1:1 audio voice worker backed by `gith
 - **Media & IPC invariants:** max 1 `pull` in flight (`40ms` timeout < `60ms` frame period); 1-byte `0x10` MLow inactive/DTX frame on zero PCM (live-verified); non-voice/DTX/empty packets never increment `DecodeFailures` or stop media; serialize all stdout writes via `writeMu`; fast `< 1s` relay cleanup on stdin EOF.
 - **Relay:** `meowcaller/relay` uses UDP -> DTLS (`pion/dtls/v3`) -> SCTP (`pion/sctp`, unordered, `maxRetransmits: 0`) -> pre-negotiated DataChannel (`id=0`). Ports `3478` and `3480` are dialed in parallel; winning port reported in `Stats.RelayPort`.
 
-## Live VPS Production Baseline (`v0.3.1`, 192s call)
-- CPU avg: **6.15%** (`3.90% usr + 2.24% sys`), Min/p50/p95/Max: **2% / 5% / 13% / 17%** (no spikes; vs `v0.3.0` 7.74% / max 40%, `v0.2.1` 12.41% / p95 17%, `v0.2.0` 54.50%).
-- Active speech: **7–11%** CPU (start 12–17%); silence DTX (`0x10`): **2–5%** CPU (down to 2%).
-- RAM RSS: **17.4–17.7 MB** (vs `v0.2.1` 30.0–30.6 MB); est. 8 concurrent calls: **~0.49 vCPU / ~141 MB RAM**.
-- `relay_port: 3480`, `codec: mlow`, `3181 sent / 1184 recv / 1180 frames`, **0/0/4/0** (`auth/unknown/late/decode_failures`; 4 late matches `1184 - 1180`).
-- Remaining `perf` hotspots (25s live capture, `0.15 B/s`, **0% GC in Top-1%**): `celpMultSymtoepl2 2.22%`, `celpGetMaxiK 1.42%`, `encodeSmplPulses 1.35%`, `SmplPitch 1.20%`, `notesleep 1.01%`.
+## Live VPS Production Baseline (`v0.3.2`, 171s call, `8.15 fr/s`)
+- CPU avg: **6.62%** (`4.24% usr + 2.38% sys`), Min/p50/p95/Max: **3% / 6% / 12% / 14%** (lowest peak, no spikes; +33% denser incoming voice than `v0.3.1` 6.15% at `6.15 fr/s`, vs `v0.3.0` 7.74% / max 40%, `v0.2.1` 12.41% / p95 17%, `v0.2.0` 54.50%).
+- Active speech: **7–11%** CPU (mid-call 8–9%); silence DTX (`0x10`): **2–5%** CPU.
+- RAM RSS: **17.3–17.8 MB** (vs `v0.2.1` 30.0–30.6 MB); est. 8 concurrent calls: **~0.53 vCPU / ~142 MB RAM** at `8.15 fr/s`.
+- `relay_port: 3480`, `codec: mlow`, `2848 sent / 1398 recv / 1393 frames`, **0/0/5/0** (`auth/unknown/late/decode_failures`; 5 late matches `1398 - 1393`).
+- `perf` (25s live capture): **`0.130 B/s`** (**−15%** vs `v0.3.1` `0.153 B/s`, **9.6×** < `v0.2.0`), **`0` `mlow.*` functions > 1%**. Remaining Top-1%: `runtime.newobject 1.89%` + Linux kernel (`sysret 2.48%`, `write_msr 1.61%`, `futex 1.00%`).
 
 ## Where to Edit
-- **Codec/CPU/protocol tweaks** (`celpMultSymtoepl2`, `celpGetMaxiK`, `encodeSmplPulses`, `SmplPitch`, `relay`, `srtp`, `rtp`, `stun`): edit `D:\project\meowcaller`, push commit, bump `go.mod` in this repo, push a new `vX.Y.Z` tag.
+- **Codec/CPU/protocol tweaks** (`mlow`, `relay`, `srtp`, `rtp`, `stun`): edit `D:\project\meowcaller`, push commit, bump `go.mod` in this repo, push a new `vX.Y.Z` tag.
 - **Worker/adapter tweaks** (DTX, `pull` backpressure, `opus` support, port racing, signaling, `Stats`, CI): edit this repo directly and push a new `vX.Y.Z` tag.
 
 ## Verification
