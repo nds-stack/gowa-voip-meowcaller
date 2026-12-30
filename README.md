@@ -32,20 +32,21 @@ go run ./cmd/sign -key dist\vps-staging\worker.key -bin dist\gowa-voip-linux-amd
 
 Measured on `linux/amd64` (`Intel Xeon Platinum 8160 @ 2.10 GHz`, `4 vCPU`, `7.8 GiB` RAM, kernel `7.0.0-48-generic`), `codec: mlow`, `relay_port: 3480` (except `v0.2.0`, which did not report `details.media`). All calls used real 1:1 WhatsApp incoming audio with active speech and silence segments.
 
-| Metric | `gowa-voip v0.2.0` | `gowa-voip v0.2.1` | `gowa-voip-meowcaller v0.3.0` (`14fd156`) |
-| --- | ---: | ---: | ---: |
-| Call duration / `pidstat` samples | active 15s (`15`) | 131s (`128`) | 161s (`152`) |
-| CPU avg (`usr + sys`) | 54.50% (`47.5 + 7.0`) | 12.41% (`9.84 + 2.58`) | **7.74%** (`5.32 + 2.42`) |
-| CPU `min / p50 / p95 / max` | `51% / ~54% / ~57% / 57.4%` | `9% / 12% / 17% / 21%` | **`2% / 6% / 15% / 40%`** |
-| CPU active speech | 51–57% | 10–17% | **8–13%** |
-| CPU idle (`DTX 0x10` on `v0.3.0`) | ~15–20% | ~9–11% | **2–5%** |
-| `perf` cycles/sec (`0` lost) | `1.25 B/s` (`822`/15s) | `0.27 B/s` (`380`/25s) | **`0.17 B/s`** (`276`/25s) |
-| Top hotspot (`.gopclntab`) | `mlow.fftRec` **38.04%** | `mlow.fftRec` **12.01%** | `fftRec` **<1%** (`scanobject 1.88%`, `spanSet.pop 1.60%`, `celpFiltMa 1.34%`, `celpMultSymtoepl2 1.13%`) |
-| RAM RSS | 17.5 MB | 30.0–30.6 MB | **17.1–17.6 MB** |
-| Packets / frames (`sent/recv/frames`) | — | `2155 / 1222 / 1221` | `2544 / 775 / 775` |
-| Errors (`auth/unknown/late/decode`) | — | `0 / 0 / 0 / 135` | **`0 / 0 / 0 / 0`** |
-| Est. 8 concurrent calls (avg) | ~4.36 vCPU | ~0.99 vCPU | **~0.62 vCPU** / ~140 MB RAM |
+| Metric | `gowa-voip v0.2.0` | `gowa-voip v0.2.1` | `gowa-voip-meowcaller v0.3.0` (`14fd156`) | **`gowa-voip-meowcaller v0.3.1` (`9477a11`)** |
+| --- | ---: | ---: | ---: | ---: |
+| Call duration / `pidstat` samples | active 15s (`15`) | 131s (`128`) | 161s (`152`) | **192s (`189`)** |
+| CPU avg (`usr + sys`) | 54.50% (`47.5 + 7.0`) | 12.41% (`9.84 + 2.58`) | 7.74% (`5.32 + 2.42`) | **6.15%** (`3.90 + 2.24`) |
+| CPU `min / p50 / p95 / max` | `51% / ~54% / ~57% / 57.4%` | `9% / 12% / 17% / 21%` | `2% / 6% / 15% / 40%` | **`2% / 5% / 13% / 17%`** *(no spikes)* |
+| CPU active speech | 51–57% | 10–17% | 8–13% | **7–11%** *(start 12–17%)* |
+| CPU idle (`DTX 0x10` on `v0.3.x`) | ~15–20% | ~9–11% | 2–5% | **2–5%** *(down to 2%)* |
+| `perf` cycles/sec (`0` lost) | `1.25 B/s` (`822`/15s) | `0.27 B/s` (`380`/25s) | `0.17 B/s` (`276`/25s) | **`0.15 B/s`** (`274`/25s) |
+| GC in Top-1% `perf` | — | `memclr 1.71%` | `scanobject 1.88%`, `spanSet.pop 1.60%` | **`0%` (none)** |
+| Top hotspot (`.gopclntab`) | `mlow.fftRec` **38.04%** | `mlow.fftRec` **12.01%** | `celpFiltMa 1.34%`, `celpMultSymtoepl2 1.13%` (`fftRec` <1%) | `celpMultSymtoepl2 2.22%`, `celpGetMaxiK 1.42%`, `encodeSmplPulses 1.35%`, `SmplPitch 1.20%`, `notesleep 1.01%` |
+| RAM RSS | 17.5 MB | 30.0–30.6 MB | 17.1–17.6 MB | **17.4–17.7 MB** |
+| Packets / frames (`sent/recv/frames`) | — | `2155 / 1222 / 1221` | `2544 / 775 / 775` | **`3181 / 1184 / 1180`** |
+| Errors (`auth/unknown/late/decode`) | — | `0 / 0 / 0 / 135` | `0 / 0 / 0 / 0` | **`0 / 0 / 4 / 0`** |
+| Est. 8 concurrent calls (avg) | ~4.36 vCPU | ~0.99 vCPU | ~0.62 vCPU / ~140 MB | **~0.49 vCPU** / ~141 MB RAM |
 
-> **Note:** `v0.3.1` (`9477a11` — adds `SmplPitch`, `perc`, `lsf`, and `celp` scratch buffers; loopback active MLow allocations dropped **−75.1% B/op** and **−65.7% allocs/op** vs `v0.3.0`) has been released; live VPS benchmark for `v0.3.1` is pending.
+> **Note:** `v0.3.1` (`9477a11` — adds `SmplPitch`, `perc`, `lsf`, and `celp` scratch buffers) cut loopback active MLow allocations by **−75.1% B/op** and **−65.7% allocs/op** vs `v0.3.0`, eliminating all GC overhead from Top-1% `perf` in production (**~8.9× lower CPU** than `v0.2.0` and **−50.4%** vs `v0.2.1`). All 4 `late_audio` packets match `1184 − 1180 = 4` with `decode_failures: 0`.
 
 See [AGENTS.md](AGENTS.md) for the 3-repo workflow and [docs/vps-benchmark.md](docs/vps-benchmark.md) for staging/profiling commands.
